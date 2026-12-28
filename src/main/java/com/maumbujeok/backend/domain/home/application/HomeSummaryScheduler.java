@@ -40,7 +40,8 @@ public class HomeSummaryScheduler {
                     homeSummaryService.generateAndSaveForMember(member, today);
                     totalProcessed++;
                 } catch (Exception e) {
-                    log.error("Failed to generate midnight home summary for member: {}", member.getPhoneNumber(), e);
+                    // 전화번호 원문을 로그에 남기지 않는다(리스너와 같이 뒤 4자리만)
+                    log.error("Failed to generate midnight home summary for member=****{}", lastFour(member.getPhoneNumber()), e);
                 }
             }
             pageNumber++;
@@ -48,5 +49,12 @@ public class HomeSummaryScheduler {
 
         log.info("Completed midnight home summary generation. Successfully processed {} members across {} pages.",
                 totalProcessed, pageNumber);
+    }
+
+    static String lastFour(String phoneNumber) {
+        if (phoneNumber == null || phoneNumber.length() < 4) {
+            return "";
+        }
+        return phoneNumber.substring(phoneNumber.length() - 4);
     }
 }
