@@ -218,6 +218,13 @@ public class MemberController {
         Member member = userDetails.getMember();
         String phoneNumber = member.getPhoneNumber();
 
+        if (phoneNumber != null) {
+            // 0. 회원 행을 먼저 잠근다. 비동기 홈 요약 저장도 같은 행을 먼저 잠그므로,
+            //    탈퇴 도중 요약이 새로 들어와 members FK 삭제가 막히는 일이 없다.
+            //    엔티티를 올리지 않는 행 잠금을 쓴다(lockRowByPhoneNumber 주석 참고).
+            memberRepository.lockRowByPhoneNumber(phoneNumber);
+        }
+
         // 1. Refresh Token 삭제
         String userKey = phoneNumber != null ? phoneNumber : "GOOGLE_" + member.getProviderId();
         refreshTokenRepository.deleteByUserKey(userKey);
@@ -278,7 +285,7 @@ public class MemberController {
         List<com.maumbujeok.backend.domain.diary.domain.Diary> diaries =
                 diaryRepository.findAllByMemberPhoneNumberOrderByRecordedDateDescCreatedAtDescIdDesc(phoneNumber);
         if (!diaries.isEmpty()) {
-            diaryAnalysisRepository.deleteByDiaryIn(diaries);
+            diaryAnalysisRepository.deleteAllByDiaryInImmediately(diaries);
             diaryRepository.deleteAllInBatch(diaries);
         }
     }

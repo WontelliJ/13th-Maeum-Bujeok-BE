@@ -1,5 +1,7 @@
 package com.maumbujeok.backend.global.ai.client;
 
+import com.maumbujeok.backend.global.ai.AiMetrics;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
@@ -26,6 +28,7 @@ import tools.jackson.databind.ObjectMapper;
 class OpenAiResponsesClientTest {
     private MockRestServiceServer server;
     private OpenAiResponsesClient client;
+    private SimpleMeterRegistry meterRegistry;
 
     @BeforeEach
     void setUp() {
@@ -34,7 +37,8 @@ class OpenAiResponsesClientTest {
         AiProperties properties = new AiProperties();
         properties.getOpenai().setModel("test-model");
         properties.getOpenai().setMaxAttempts(2);
-        client = new OpenAiResponsesClient(builder.build(), new ObjectMapper(), properties);
+        meterRegistry = new SimpleMeterRegistry();
+        client = new OpenAiResponsesClient(builder.build(), new ObjectMapper(), properties, new AiMetrics(meterRegistry));
     }
 
     @Test
@@ -51,6 +55,22 @@ class OpenAiResponsesClientTest {
         assertEquals(12, result.inputTokens());
         assertEquals(4, result.outputTokens());
         assertEquals(1, result.attempts());
+        server.verify();
+    }
+
+    @Test
+    void recordsRequestDurationPerTaskAndResult() {
+        server.expect(requestTo("https://api.openai.test/v1/responses"))
+                .andRespond(withSuccess(successBody(), MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://api.openai.test/v1/responses"))
+                .andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+
+        client.generateStructured(request(), TestOutput.class);
+        assertThrows(AiClientException.class, () -> client.generateStructured(request(), TestOutput.class));
+
+        String task = request().taskName();
+        assertEquals(1, meterRegistry.get("ai.request").tags("task", task, "result", "success").timer().count());
+        assertEquals(1, meterRegistry.get("ai.request").tags("task", task, "result", "AI_AUTH_ERROR").timer().count());
         server.verify();
     }
 

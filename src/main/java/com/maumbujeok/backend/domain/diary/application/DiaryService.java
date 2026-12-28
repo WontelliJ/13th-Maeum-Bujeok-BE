@@ -175,6 +175,10 @@ public class DiaryService {
         uploadService.markDiaryImagesForDeletion(diaryId);
         analysisRepository.delete(analysis);
         diaryRepository.delete(diary);
+        if (diary.getRecordedDate().equals(LocalDate.now(serviceClock))) {
+            // 오늘 일기가 지워지면 홈 요약 입력도 바뀐다. 진행 중인 갱신은 입력 비교로 버려지므로 새로 요청한다.
+            eventPublisher.publishEvent(new HomeSummaryRefreshRequestedEvent(phoneNumber));
+        }
     }
 
     @Transactional(readOnly = true)

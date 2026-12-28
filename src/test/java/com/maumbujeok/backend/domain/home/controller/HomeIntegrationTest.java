@@ -94,6 +94,10 @@ class HomeIntegrationTest {
     @Autowired MemberProfileService memberProfileService;
     @Autowired JwtTokenProvider jwtTokenProvider;
     @Autowired Clock serviceClock;
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.beans.factory.annotation.Qualifier("homeSummaryExecutor")
+    java.util.concurrent.Executor homeSummaryExecutor;
+
 
     private Member member;
     private String token;
@@ -130,6 +134,7 @@ class HomeIntegrationTest {
     }
 
     private void cleanup() {
+        com.maumbujeok.backend.support.AsyncTestSupport.awaitIdle(homeSummaryExecutor);
         sajuAnalysisRepository.deleteAllInBatch();
         nextWeekFlowRepository.deleteAllInBatch();
         emotionReportRepository.deleteAllInBatch();
@@ -150,6 +155,7 @@ class HomeIntegrationTest {
     @Test
     @DisplayName("일기 0개일 때 홈 통합 조회 시 기본 사주 HomeSummary 생성 및 isDiaryWrittenToday는 false")
     void getHomeIntegratedData_initialState() throws Exception {
+        com.maumbujeok.backend.support.AsyncTestSupport.awaitIdle(homeSummaryExecutor);
         mockMvc.perform(get("/api/home")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
@@ -166,6 +172,7 @@ class HomeIntegrationTest {
     @DisplayName("오늘 일기 작성 시 HomeSummary가 실시간 갱신되고 isDiaryWrittenToday가 true로 변경됨")
     void createTodayDiary_refreshesHomeSummary() throws Exception {
         // Initial state
+        com.maumbujeok.backend.support.AsyncTestSupport.awaitIdle(homeSummaryExecutor);
         mockMvc.perform(get("/api/home").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.isDiaryWrittenToday").value(false));
@@ -178,6 +185,7 @@ class HomeIntegrationTest {
         assertNotNull(diaryResponse.diaryId());
 
         // Check home integrated data
+        com.maumbujeok.backend.support.AsyncTestSupport.awaitIdle(homeSummaryExecutor);
         mockMvc.perform(get("/api/home").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.isDiaryWrittenToday").value(true))
@@ -202,6 +210,7 @@ class HomeIntegrationTest {
         );
 
         // Check home summary reflects HAPPY
+        com.maumbujeok.backend.support.AsyncTestSupport.awaitIdle(homeSummaryExecutor);
         mockMvc.perform(get("/api/home").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.isDiaryWrittenToday").value(true))
@@ -219,6 +228,7 @@ class HomeIntegrationTest {
         );
 
         // Verify it was written
+        com.maumbujeok.backend.support.AsyncTestSupport.awaitIdle(homeSummaryExecutor);
         mockMvc.perform(get("/api/home").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.isDiaryWrittenToday").value(true));
@@ -230,6 +240,7 @@ class HomeIntegrationTest {
         );
 
         // Check home integrated data - isDiaryWrittenToday is false and SAD emotion is cleared
+        com.maumbujeok.backend.support.AsyncTestSupport.awaitIdle(homeSummaryExecutor);
         mockMvc.perform(get("/api/home").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.isDiaryWrittenToday").value(false))
@@ -248,6 +259,7 @@ class HomeIntegrationTest {
                 new CreateDiaryRequest("과거에 작성한 일기입니다.", "ANXIOUS", pastDate, List.of())
         );
 
+        com.maumbujeok.backend.support.AsyncTestSupport.awaitIdle(homeSummaryExecutor);
         mockMvc.perform(get("/api/home").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.isDiaryWrittenToday").value(false))
@@ -280,6 +292,7 @@ class HomeIntegrationTest {
         );
 
         // 최신 5개는 2~6번째(SAD, HAPPY)이며 1번째(ANGRY)는 제외되어야 함
+        com.maumbujeok.backend.support.AsyncTestSupport.awaitIdle(homeSummaryExecutor);
         mockMvc.perform(get("/api/home").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.isDiaryWrittenToday").value(true))
@@ -295,6 +308,7 @@ class HomeIntegrationTest {
     @DisplayName("프로필의 사주 정보(생년월일/시간) 변경 시 오늘 HomeSummary가 실시간 재갱신됨")
     void updateProfileSaju_refreshesHomeSummary() throws Exception {
         // 1. 초기 홈 조회 -> HomeSummary 생성 (이름: "테스트유저")
+        com.maumbujeok.backend.support.AsyncTestSupport.awaitIdle(homeSummaryExecutor);
         mockMvc.perform(get("/api/home").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.memberName").value("테스트유저"))
@@ -313,6 +327,7 @@ class HomeIntegrationTest {
         memberProfileService.updateMyProfile(member.getPhoneNumber(), req);
 
         // 3. 홈 조회 -> 기존 stale HomeSummary가 아닌 새 사주/프로필 기준으로 재생성된 요약 검증
+        com.maumbujeok.backend.support.AsyncTestSupport.awaitIdle(homeSummaryExecutor);
         mockMvc.perform(get("/api/home").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.memberName").value("개명한테스터"))

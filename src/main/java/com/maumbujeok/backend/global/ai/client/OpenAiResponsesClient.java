@@ -1,5 +1,6 @@
 package com.maumbujeok.backend.global.ai.client;
 
+import com.maumbujeok.backend.global.ai.AiMetrics;
 import com.maumbujeok.backend.global.ai.config.AiProperties;
 import com.maumbujeok.backend.global.ai.dto.AiExecutionResult;
 import com.maumbujeok.backend.global.ai.dto.AiStructuredRequest;
@@ -28,10 +29,23 @@ public class OpenAiResponsesClient implements AiGateway {
     private final ObjectMapper objectMapper;
     private final AiProperties properties;
 
+    private final AiMetrics aiMetrics;
+
     @Override
     public <T> AiExecutionResult<T> generateStructured(AiStructuredRequest request, Class<T> responseType) {
-        int maxAttempts = Math.max(1, properties.getOpenai().getMaxAttempts());
         long startedAt = System.nanoTime();
+        try {
+            AiExecutionResult<T> result = callWithRetries(request, responseType, startedAt);
+            aiMetrics.recordRequest(request.taskName(), "success", System.nanoTime() - startedAt);
+            return result;
+        } catch (AiClientException exception) {
+            aiMetrics.recordRequest(request.taskName(), exception.getFailureCode().name(), System.nanoTime() - startedAt);
+            throw exception;
+        }
+    }
+
+    private <T> AiExecutionResult<T> callWithRetries(AiStructuredRequest request, Class<T> responseType, long startedAt) {
+        int maxAttempts = Math.max(1, properties.getOpenai().getMaxAttempts());
         String model = resolveModel(request);
 
         log.info("AI request started task={} promptVersion={} model={} maxAttempts={}",

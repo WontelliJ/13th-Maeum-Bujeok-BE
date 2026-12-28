@@ -1,5 +1,6 @@
 package com.maumbujeok.backend.domain.diary.repository;
 
+import org.springframework.data.jpa.repository.Modifying;
 import com.maumbujeok.backend.domain.diary.domain.Diary;
 import com.maumbujeok.backend.domain.diary.domain.DiaryAnalysis;
 import com.maumbujeok.backend.domain.diary.domain.DiaryAnalysisStatus;
@@ -54,5 +55,11 @@ public interface DiaryAnalysisRepository extends JpaRepository<DiaryAnalysis, Lo
             @Param("statuses") Collection<DiaryAnalysisStatus> statuses
     );
 
-    void deleteByDiaryIn(List<Diary> diaries);
+    /**
+     * 즉시 실행되는 bulk delete. 파생 delete(deleteBy...)는 flush 때까지 미뤄져서
+     * 뒤이은 diaries bulk delete가 먼저 실행되고 FK 오류가 났다(데모데이 회원 탈퇴 500).
+     */
+    @Modifying
+    @Query("delete from DiaryAnalysis analysis where analysis.diary in :diaries")
+    void deleteAllByDiaryInImmediately(@Param("diaries") List<Diary> diaries);
 }

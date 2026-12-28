@@ -33,6 +33,10 @@ import org.springframework.test.web.servlet.MockMvc;
 class SajuAnalysisAutoRefreshTest {
 
     @Autowired MockMvc mockMvc;
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.beans.factory.annotation.Qualifier("homeSummaryExecutor")
+    java.util.concurrent.Executor homeSummaryExecutor;
+
     @Autowired MemberRepository memberRepository;
     @Autowired MemberSajuProfileRepository sajuProfileRepository;
     @Autowired SajuAnalysisRepository sajuAnalysisRepository;
@@ -41,6 +45,7 @@ class SajuAnalysisAutoRefreshTest {
 
     @BeforeEach
     void setUp() {
+        com.maumbujeok.backend.support.AsyncTestSupport.awaitIdle(homeSummaryExecutor);
         sajuAnalysisRepository.deleteAllInBatch();
         homeSummaryRepository.deleteAllInBatch();
         sajuProfileRepository.deleteAllInBatch();
