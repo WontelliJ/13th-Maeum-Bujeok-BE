@@ -16,7 +16,10 @@ import com.maumbujeok.backend.global.error.CustomException;
 import com.maumbujeok.backend.global.error.ErrorCode;
 import java.time.Clock;
 import java.time.DayOfWeek;
+import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.temporal.TemporalAdjusters;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -30,6 +33,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class NextWeekFlowService {
     private static final String DEFAULT_FAILED_ADVICE = "AI 조언 생성에 실패했습니다. 다음 주 흐름 분석을 다시 요청해 주세요.";
     private static final String START_MESSAGE = "다음 주 흐름 생성을 비동기로 시작했습니다.";
+    // OpenAI 호출 제한(기본 120s)과 실행기 대기 시간을 넘기는 값
+    static final Duration PROCESSING_LEASE = Duration.ofMinutes(5);
 
     private final MemberRepository memberRepository;
     private final EmotionReportRepository emotionReportRepository;
@@ -89,9 +94,16 @@ public class NextWeekFlowService {
                 .findByMemberPhoneNumberAndWeekStart(memberPhoneNumber, weekStart)
                 .orElse(null);
         if (existingFlow != null) {
+            boolean leaseExpired = isProcessingLeaseExpired(existingFlow);
             if (generationMode == GenerationMode.REFRESH_IF_STALE
-                    && isCreatedForCurrentReportGeneration(existingFlow, lockedReport)) {
+                    && isCreatedForCurrentReportGeneration(existingFlow, lockedReport)
+                    && !leaseExpired) {
                 return toStartResponse(existingFlow, lockedReport);
+            }
+            if (leaseExpired) {
+                // 원래 호출이 늦게 끝나도 새 행에는 쓰지 못한다: 결과 저장은 flowId로 행을 다시 찾는다
+                log.warn("Next week flow PROCESSING lease expired; replacing flowId={} reportId={} createdAt={}",
+                        existingFlow.getId(), lockedReport.getId(), existingFlow.getCreatedAt());
             }
             nextWeekFlowRepository.delete(existingFlow);
             nextWeekFlowRepository.flush();
@@ -191,6 +203,19 @@ public class NextWeekFlowService {
                 && flow.getCreatedAt() != null
                 && report.getGeneratedAt() != null
                 && !flow.getCreatedAt().isBefore(report.getGeneratedAt());
+    }
+
+    /**
+     * 비동기 생성이 시작된 뒤 PROCESSING_LEASE가 지나도 끝나지 않은 흐름은 중단된 것으로 본다.
+     * 생성 시각은 JPA auditing(시스템 기본 시간대)으로 기록되므로 같은 시간대로 비교한다.
+     */
+    private boolean isProcessingLeaseExpired(NextWeekFlow flow) {
+        if (flow.getGenerationStatus() != NextWeekFlowGenerationStatus.PROCESSING || flow.getCreatedAt() == null) {
+            return false;
+        }
+        LocalDateTime cutoff = LocalDateTime.now(serviceClock.withZone(ZoneId.systemDefault()))
+                .minus(PROCESSING_LEASE);
+        return !flow.getCreatedAt().isAfter(cutoff);
     }
 
     private NextWeekFlowStartResponse toStartResponse(NextWeekFlow flow, EmotionReport report) {
